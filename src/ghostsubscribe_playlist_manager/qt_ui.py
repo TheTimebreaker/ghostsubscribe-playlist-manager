@@ -8,6 +8,7 @@ lazy from pathlib import Path
 lazy from typing import Any, override
 
 lazy import wget
+lazy from packaging.version import Version
 lazy from PySide6.QtCore import QObject, Qt, QThread, QTimer, Signal
 lazy from PySide6.QtGui import QAction
 lazy from PySide6.QtWidgets import (
@@ -33,8 +34,10 @@ lazy from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .__version__ import __version__
 lazy from . import auto_adder, youtube
 lazy from .config import AUTO_ADDER_PATH, config
+lazy from .get_latest_release import Release, get_latest_release
 
 LOGGER = logging.getLogger(__name__)
 VIDEO_FILTERS = (
@@ -52,6 +55,13 @@ def show_error(parent: QWidget, title: str, message: str) -> None:
 def handle_error(parent: QWidget, title: str) -> None:
     LOGGER.exception("%s", title)
     show_error(parent, title, "The operation failed. See the application log for details.")
+
+
+class ReleaseCheckWorker(QThread):
+    finished_check = Signal(object)
+
+    def run(self) -> None:
+        self.finished_check.emit(get_latest_release())
 
 
 class LogBridge(QObject):
@@ -114,16 +124,81 @@ class MainWindow(QMainWindow):
             action.triggered.connect(callback)
             utils_menu.addAction(action)
 
-        about_menu = self.menuBar().addMenu("About")
-        about_action = QAction("Show about", self)
-        about_action.triggered.connect(self.about)
-        about_menu.addAction(about_action)
+        help_menu = self.menuBar().addMenu("Help")
+        help_menu_about = help_menu.addAction("About")
+        help_menu_about.triggered.connect(self._about)
+        help_menu_bugreport = help_menu.addAction("Report a bug")
+        help_menu_bugreport.triggered.connect(self._bug)
+        help_menu_updates = help_menu.addAction("Check for updates")
+        help_menu_updates.triggered.connect(self._updatecheck)
 
         self.auto_adders = AutoAdderPanel(self, run_directly=run_directly)
         self.setCentralWidget(self.auto_adders)
 
-    def about(self) -> None:
-        QMessageBox.about(self, "About", "Development:\nTheTimebreaker\n\nContributors:\nTheTimebreaker")
+    def _about(self) -> None:
+        msg = QMessageBox(self)
+        msg.setWindowTitle("About")
+        msg.setTextFormat(Qt.TextFormat.RichText)
+        msg.setText(
+            f"GhostSubscribe Playlist Manager - v{__version__}<br><br>"
+            "A tool for effortlessly managing ghost subscriptions and playlists on YouTube.<br><br>"
+            '<a href="https://github.com/TheTimebreaker/ghostsubscribe-playlist-manager">'
+            "GitHub project page</a>"
+        )
+        msg.setIcon(QMessageBox.Icon.Information)
+        msg.exec()
+
+    def _bug(self) -> None:
+        msg = QMessageBox(self)
+        msg.setWindowTitle("Submit a bug report")
+        msg.setTextFormat(Qt.TextFormat.RichText)
+        msg.setText(
+            f"GhostSubscribe Playlist Manager - v{__version__}<br><br>"
+            "If you have encountered a bug, unexpected behavior have a feature request that you want to let us know about, "
+            "feel free to create a report under the link below.<br><br>"
+            '<a href="https://github.com/TheTimebreaker/ghostsubscribe-playlist-manager/issues">'
+            "Create a bug report or suggest a new feature</a>"
+        )
+        msg.setIcon(QMessageBox.Icon.Information)
+        msg.exec()
+
+    def _updatecheck(self) -> None:
+        self.msg = QMessageBox(self)
+        self.msg.setWindowTitle("Update checker")
+        self.msg.setText("Please wait while checking for updates...")
+        self.msg.setIcon(QMessageBox.Icon.Information)
+        self.msg.setStandardButtons(QMessageBox.StandardButton.NoButton)
+        self.msg.show()
+
+        self.worker = ReleaseCheckWorker(self)
+        self.worker.finished_check.connect(self._on_release_checked)
+        self.worker.start()
+
+    def _on_release_checked(self, release: Release) -> None:
+        if release is None:
+            text = (
+                "Something went wrong while trying to check for the latest release.\n"
+                "Check your internet connection and whether GitHub is online "
+                "and then try again (maybe later)."
+            )
+            icon = QMessageBox.Icon.Warning
+        elif Version(release.version) == __version__:
+            text = "You are already up-to-date. No newer version has been released."
+            icon = QMessageBox.Icon.Information
+        elif Version(release.version) > __version__:
+            text = f"There is a newer version released.<br>" f'<a href="{release.url}">Go to the release page.</a>'  # noqa: ISC001
+            icon = QMessageBox.Icon.Information
+        else:
+            self.msg.close()
+            self.worker.deleteLater()
+            return
+
+        self.msg.setWindowTitle("Update checker")
+        self.msg.setText(text)
+        self.msg.setIcon(icon)
+        self.msg.setStandardButtons(QMessageBox.StandardButton.Ok)
+
+        self.worker.deleteLater()
 
     def add_to_playlist(self) -> None:
         AddToPlaylistDialog(self).exec()
