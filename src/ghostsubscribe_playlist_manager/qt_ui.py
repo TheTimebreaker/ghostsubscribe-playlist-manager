@@ -462,6 +462,9 @@ class AutoAdderPanel(QWidget):
         self.run_directly = run_directly
         self.close_when_done = False
         self._last_run_success = False
+        self.path_indices: dict[int, Path]
+        self.index_padding_digits: int = 4
+        "Defines, how many digits the index should have in filenames"
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 12, 12, 12)
@@ -570,19 +573,38 @@ class AutoAdderPanel(QWidget):
         self.adder_paths.clear()
         try:
             paths = sorted(path for path in AUTO_ADDER_PATH.iterdir() if path.is_file())
-            for path in paths:
-                settings = auto_adder.read_settings(str(path))
+            self.path_indices = {}
+            starting_index = 1
+            ending_index = len(paths)
+            for i, path in enumerate(paths, start=starting_index):
+                settings = auto_adder.read_settings(path)
+                self.path_indices[i] = path
                 row = QWidget(self.adders_content)
                 row_layout = QHBoxLayout(row)
                 row_layout.setContentsMargins(8, 4, 8, 4)
                 name = QLabel(settings.global_settings.name, row)
                 row_layout.addWidget(name, 1)
+
+                swap_up_button = QPushButton("^", row)
+                if i == starting_index:
+                    swap_up_button.setDisabled(True)
+                swap_up_button.clicked.connect(lambda _checked=False, index=i: self._swap_indices(index, index - 1))
+                row_layout.addWidget(swap_up_button)
+
+                swap_down_button = QPushButton("v", row)
+                if i == ending_index:
+                    swap_down_button.setDisabled(True)
+                swap_down_button.clicked.connect(lambda _checked=False, index=i: self._swap_indices(index, index + 1))
+                row_layout.addWidget(swap_down_button)
+
                 config_button = QPushButton("Config", row)
                 config_button.clicked.connect(lambda _checked=False, item=path: self.configure_auto_adder(item))
                 row_layout.addWidget(config_button)
+
                 button = QPushButton("Run", row)
                 button.clicked.connect(lambda _checked=False, item=path: self.run_paths([item]))
                 row_layout.addWidget(button)
+
                 self.adder_buttons.append(button)
                 self.config_buttons.append(config_button)
                 self.adder_rows.append(row)
@@ -650,6 +672,34 @@ class AutoAdderPanel(QWidget):
         if self.close_when_done:
             self.close_when_done = False
             self.window().close()
+
+    def _swap_indices(self, index_a: int, index_b: int) -> None:
+        """Swaps the auto-adder order of two indices from the GUI."""
+
+        def has_number_prefix(path: Path) -> bool:
+            try:
+                int(path.name.split("-")[0][: self.index_padding_digits])
+                return True
+            except ValueError, IndexError:
+                return False
+
+        def get_new_name(path: Path, new_index: int) -> str:
+            new_index_zfilled = str(new_index).zfill(self.index_padding_digits)
+            if has_number_prefix(path):
+                return f"{new_index_zfilled}-{path.name[self.index_padding_digits + 1:]}"  # +1 for the DASH thats in the filename
+            return f"{new_index_zfilled}-{path.name}"
+
+        file_a = self.path_indices[index_a]
+        file_b = self.path_indices[index_b]
+        file_a_newname = get_new_name(file_a, index_b)
+        file_b_newname = get_new_name(file_b, index_a)
+
+        file_a_newpath = file_a.with_name(file_a_newname)
+        file_b_newpath = file_b.with_name(file_b_newname)
+        file_a.rename(file_a_newpath)
+        file_b.rename(file_b_newpath)
+
+        self._reload()
 
     @override
     def closeEvent(self, event: Any) -> None:
