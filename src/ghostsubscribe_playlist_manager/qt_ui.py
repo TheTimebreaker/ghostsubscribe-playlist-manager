@@ -9,9 +9,10 @@ lazy from typing import Any, override
 
 lazy import wget
 lazy from packaging.version import Version
-lazy from PySide6.QtCore import QObject, Qt, QThread, QTimer, Signal
-lazy from PySide6.QtGui import QAction
+lazy from PySide6.QtCore import QEasingCurve, QEvent, QObject, Qt, QThread, QTimer, QVariantAnimation, Signal
+lazy from PySide6.QtGui import QAction, QColor, QCursor, QPainter, QPaintEvent, QPalette
 lazy from PySide6.QtWidgets import (
+    QApplication,
     QButtonGroup,
     QCheckBox,
     QComboBox,
@@ -454,6 +455,47 @@ class AutoAdderWorker(QThread):
             self.completed.emit(not self.stop_event.is_set(), "")
 
 
+class AutoAdderRow(QWidget):
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self._highlight_color = QColor(0, 0, 0, 0)
+        self._highlight_animation = QVariantAnimation(self)
+        self._highlight_animation.setDuration(200)
+        self._highlight_animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._highlight_animation.valueChanged.connect(self._update_highlight_color)
+
+    def set_hovered(self, hovered: bool) -> None:
+        if self.property("hovered") == hovered:
+            return
+        self.setProperty("hovered", hovered)
+        self.style().unpolish(self)
+        self.style().polish(self)
+
+        start_color = QColor(self._highlight_color)
+        end_color = self.palette().color(QPalette.ColorRole.Highlight) if hovered else QColor(start_color)
+        if not hovered:
+            end_color.setAlpha(0)
+        self._highlight_animation.stop()
+        self._highlight_animation.setStartValue(start_color)
+        self._highlight_animation.setEndValue(end_color)
+        self._highlight_animation.start()
+
+    def _update_highlight_color(self, color: QColor) -> None:
+        self._highlight_color = color
+        self.update()
+
+    @override
+    def paintEvent(self, event: QPaintEvent) -> None:
+        super().paintEvent(event)
+        if self._highlight_color.alpha() == 0:
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(self._highlight_color)
+        painter.drawRoundedRect(self.rect(), 3, 3)
+
+
 class AutoAdderPanel(QWidget):
     def __init__(self, parent: QWidget, run_directly: bool = False) -> None:
         super().__init__(parent)
@@ -482,6 +524,9 @@ class AutoAdderPanel(QWidget):
         self.empty_state_label.setFont(empty_state_font)
         self.empty_state_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.adders_scroll.setWidget(self.adders_content)
+        for widget in (self.adders_scroll.viewport(), self.adders_content):
+            widget.setMouseTracking(True)
+            widget.installEventFilter(self)
         layout.addWidget(self.adders_scroll, 1)
 
         divider = QFrame(self)
@@ -515,8 +560,9 @@ class AutoAdderPanel(QWidget):
 
         self.adder_buttons: list[QPushButton] = []
         self.config_buttons: list[QPushButton] = []
-        self.adder_rows: list[QWidget] = []
+        self.adder_rows: list[AutoAdderRow] = []
         self.adder_paths: list[Path] = []
+        self._hovered_adder_row: AutoAdderRow | None = None
 
         controls = QHBoxLayout()
         add_button = QPushButton("Add new", self)
@@ -552,6 +598,38 @@ class AutoAdderPanel(QWidget):
         if ConfigureAutoAdderDialog(path, self).exec() == QDialog.DialogCode.Accepted:
             self._reload()
 
+    @override
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if event.type() == QEvent.Type.MouseMove:
+            self._refresh_hovered_adder_row()
+        elif event.type() == QEvent.Type.Leave:
+            QTimer.singleShot(0, self._refresh_hovered_adder_row)
+        if isinstance(watched, QWidget):
+            row = watched if isinstance(watched, AutoAdderRow) else watched.parentWidget()
+            if isinstance(row, AutoAdderRow) and row in self.adder_rows:
+                if event.type() == QEvent.Type.Enter:
+                    self._set_hovered_adder_row(row)
+        return super().eventFilter(watched, event)
+
+    def _refresh_hovered_adder_row(self) -> None:
+        widget = QApplication.widgetAt(QCursor.pos())
+        while widget is not None and not isinstance(widget, AutoAdderRow):
+            widget = widget.parentWidget()
+        self._set_hovered_adder_row(widget if widget in self.adder_rows else None)
+
+    def _set_hovered_adder_row(self, row: AutoAdderRow | None) -> None:
+        if row is self._hovered_adder_row:
+            return
+        if self._hovered_adder_row is not None:
+            self._set_row_hovered(self._hovered_adder_row, False)
+        self._hovered_adder_row = row
+        if row is not None:
+            self._set_row_hovered(row, True)
+
+    @staticmethod
+    def _set_row_hovered(row: AutoAdderRow, hovered: bool) -> None:
+        row.set_hovered(hovered)
+
     def _show_log(self, message: str) -> None:
         if not self.log_display.isVisible():
             layout = self.layout()
@@ -562,6 +640,7 @@ class AutoAdderPanel(QWidget):
         self.log_display.appendPlainText(message)
 
     def _reload(self) -> None:
+        self._set_hovered_adder_row(None)
         self.adders_layout.removeWidget(self.empty_state_label)
         self.empty_state_label.hide()
         for row in self.adder_rows:
@@ -579,7 +658,9 @@ class AutoAdderPanel(QWidget):
             for i, path in enumerate(paths, start=starting_index):
                 settings = auto_adder.read_settings(path)
                 self.path_indices[i] = path
-                row = QWidget(self.adders_content)
+                row = AutoAdderRow(self.adders_content)
+                row.setObjectName("autoAdderRow")
+                row.setStyleSheet('QWidget#autoAdderRow[hovered="true"] QLabel { color: palette(highlighted-text); }')
                 row_layout = QHBoxLayout(row)
                 row_layout.setContentsMargins(8, 4, 8, 4)
                 name = QLabel(settings.global_settings.name, row)
@@ -605,6 +686,9 @@ class AutoAdderPanel(QWidget):
                 button.clicked.connect(lambda _checked=False, item=path: self.run_paths([item]))
                 row_layout.addWidget(button)
 
+                for widget in (row, name, swap_up_button, swap_down_button, config_button, button):
+                    widget.setMouseTracking(True)
+                    widget.installEventFilter(self)
                 self.adder_buttons.append(button)
                 self.config_buttons.append(config_button)
                 self.adder_rows.append(row)
