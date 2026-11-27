@@ -10,7 +10,7 @@ lazy from typing import Any, override
 lazy import wget
 lazy from packaging.version import Version
 lazy from PySide6.QtCore import QEasingCurve, QEvent, QObject, Qt, QThread, QTimer, QVariantAnimation, Signal
-lazy from PySide6.QtGui import QAction, QColor, QCursor, QPainter, QPaintEvent, QPalette
+lazy from PySide6.QtGui import QAction, QColor, QCursor, QMouseEvent, QPainter, QPaintEvent, QPalette
 lazy from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
@@ -604,6 +604,17 @@ class AutoAdderPanel(QWidget):
             self._refresh_hovered_adder_row()
         elif event.type() == QEvent.Type.Leave:
             QTimer.singleShot(0, self._refresh_hovered_adder_row)
+        if (
+            event.type() == QEvent.Type.MouseButtonRelease
+            and isinstance(event, QMouseEvent)
+            and event.button() == Qt.MouseButton.LeftButton
+            and isinstance(watched, QWidget)
+        ):
+            row = watched if isinstance(watched, AutoAdderRow) else watched.parentWidget()
+            if isinstance(row, AutoAdderRow) and row in self.adder_rows and (watched is row or isinstance(watched, QLabel)):
+                if not self.worker or not self.worker.isRunning():
+                    self.run_paths([self.adder_paths[self.adder_rows.index(row)]])
+                return True
         if isinstance(watched, QWidget):
             row = watched if isinstance(watched, AutoAdderRow) else watched.parentWidget()
             if isinstance(row, AutoAdderRow) and row in self.adder_rows:
@@ -661,9 +672,11 @@ class AutoAdderPanel(QWidget):
                 row = AutoAdderRow(self.adders_content)
                 row.setObjectName("autoAdderRow")
                 row.setStyleSheet('QWidget#autoAdderRow[hovered="true"] QLabel { color: palette(highlighted-text); }')
+                row.setCursor(Qt.CursorShape.PointingHandCursor)
                 row_layout = QHBoxLayout(row)
                 row_layout.setContentsMargins(8, 4, 8, 4)
                 name = QLabel(settings.global_settings.name, row)
+                name.setCursor(Qt.CursorShape.PointingHandCursor)
                 row_layout.addWidget(name, 1)
 
                 swap_up_button = QPushButton("^", row)
@@ -682,14 +695,9 @@ class AutoAdderPanel(QWidget):
                 config_button.clicked.connect(lambda _checked=False, item=path: self.configure_auto_adder(item))
                 row_layout.addWidget(config_button)
 
-                button = QPushButton("Run", row)
-                button.clicked.connect(lambda _checked=False, item=path: self.run_paths([item]))
-                row_layout.addWidget(button)
-
-                for widget in (row, name, swap_up_button, swap_down_button, config_button, button):
+                for widget in (row, name, swap_up_button, swap_down_button, config_button):
                     widget.setMouseTracking(True)
                     widget.installEventFilter(self)
-                self.adder_buttons.append(button)
                 self.config_buttons.append(config_button)
                 self.adder_rows.append(row)
                 self.adder_paths.append(path)
