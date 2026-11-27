@@ -691,13 +691,24 @@ class AutoAdderPanel(QWidget):
                 swap_down_button.clicked.connect(lambda _checked=False, index=i: self._swap_indices(index, index + 1))
                 row_layout.addWidget(swap_down_button)
 
-                config_button = QPushButton("Config", row)
+                config_button = QPushButton("⚙", row)
+                config_button.setFixedSize(32, 32)
+                config_button.setToolTip("Configure auto-adder")
+                config_button.setAccessibleName("Configure auto-adder")
                 config_button.clicked.connect(lambda _checked=False, item=path: self.configure_auto_adder(item))
                 row_layout.addWidget(config_button)
 
-                for widget in (row, name, swap_up_button, swap_down_button, config_button):
+                button = QPushButton("▶", row)
+                button.setFixedSize(32, 32)
+                button.setToolTip("Run auto-adder")
+                button.setAccessibleName("Run auto-adder")
+                button.clicked.connect(lambda _checked=False, item=path: self.run_paths([item]))
+                row_layout.addWidget(button)
+
+                for widget in (row, name, swap_up_button, swap_down_button, config_button, button):
                     widget.setMouseTracking(True)
                     widget.installEventFilter(self)
+                self.adder_buttons.append(button)
                 self.config_buttons.append(config_button)
                 self.adder_rows.append(row)
                 self.adder_paths.append(path)
