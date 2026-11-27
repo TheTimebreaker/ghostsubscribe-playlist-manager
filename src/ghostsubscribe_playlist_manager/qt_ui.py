@@ -47,6 +47,14 @@ VIDEO_FILTERS = (
     ("Livestreams only", "livestreams_only"),
     ("Shorts only", "shorts_only"),
 )
+AUTO_ADDER_ACTION_BUTTON_STYLE = (
+    "QPushButton { border: 1px solid palette(mid); border-radius: 4px; "
+    "background-color: palette(alternate-base); color: palette(button-text); }"
+    "QPushButton:hover { background-color: palette(light); }"
+    "QPushButton:pressed { background-color: palette(mid); }"
+    "QPushButton:disabled { background-color: palette(alternate-base); color: palette(midlight); }"
+    "QPushButton:focus { border-color: palette(highlight); }"
+)
 
 
 def show_error(parent: QWidget, title: str, message: str) -> None:
@@ -705,6 +713,7 @@ class AutoAdderPanel(QWidget):
 
                 config_button = QPushButton("⚙", row)
                 config_button.setFixedSize(32, 32)
+                config_button.setStyleSheet(AUTO_ADDER_ACTION_BUTTON_STYLE)
                 config_button.setToolTip("Configure auto-adder")
                 config_button.setAccessibleName("Configure auto-adder")
                 config_button.clicked.connect(lambda _checked=False, item=path: self.configure_auto_adder(item))
@@ -712,6 +721,7 @@ class AutoAdderPanel(QWidget):
 
                 button = QPushButton("▶", row)
                 button.setFixedSize(32, 32)
+                button.setStyleSheet(AUTO_ADDER_ACTION_BUTTON_STYLE)
                 button.setToolTip("Run auto-adder")
                 button.setAccessibleName("Run auto-adder")
                 button.clicked.connect(lambda _checked=False, item=path: self.run_paths([item]))
