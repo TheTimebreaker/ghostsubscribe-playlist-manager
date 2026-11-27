@@ -443,7 +443,7 @@ class AutoAdderWorker(QThread):
     def run(self) -> None:
         try:
             for path in self.paths:
-                for message, progress, total in auto_adder.process(str(path), self.stop_event):
+                for message, progress, total in auto_adder.process(path, self.stop_event):
                     self.progress.emit(message, progress, total)
         except auto_adder.ThreadStoppedError:
             self.completed.emit(False, "Auto adder was cancelled.")
@@ -670,6 +670,7 @@ class CreateAutoAdderDialog(QDialog):
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
         self.setWindowTitle("Create Auto Adder")
+        self.setMinimumSize(640, 0)
         layout = QVBoxLayout(self)
         form = QFormLayout()
         self.filename = QLineEdit(self)
@@ -728,7 +729,7 @@ class ConfigureAutoAdderDialog(QDialog):
         super().__init__(parent)
         self.setMinimumWidth(600)
         self.filepath = filepath
-        self.old_config = auto_adder.read_settings(str(filepath))
+        self.old_config = auto_adder.read_settings(filepath)
         self.new_config = self.old_config.model_copy(deep=True)
         self.setWindowTitle(f"Configure: {self.old_config.global_settings.name}")
 
@@ -832,7 +833,7 @@ class ConfigureAutoAdderDialog(QDialog):
             self.new_config.global_settings.name = name
             self.new_config.global_settings.target_playlist_id = target.id
             self.new_config.global_settings.selector = self.selector.currentData()
-            auto_adder.write_settings(str(self.filepath), self.new_config)
+            auto_adder.write_settings(self.filepath, self.new_config)
         except Exception:
             handle_error(self, "Could not save auto-adder configuration")
             return False

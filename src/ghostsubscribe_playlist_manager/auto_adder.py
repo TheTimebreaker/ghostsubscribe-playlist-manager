@@ -1,14 +1,16 @@
-import logging
-from typing import Any, Literal
 lazy import json
+lazy import logging
 lazy import os
 lazy import tempfile
 lazy from collections.abc import Generator
+lazy from pathlib import Path
 lazy from threading import Event
+lazy from typing import Any, Literal
 
 lazy from pydantic import BaseModel
 
 lazy from . import youtube
+lazy from .config import AUTO_ADDER_PATH
 
 ChannelUploadFilter = Literal["all_videos", "full_videos_only", "livestreams_only", "shorts_only"]
 PlaylistEntryFilter = Literal["all_videos", "new_entries_from_the_top"]
@@ -59,8 +61,8 @@ def grab_specific_setting(global_settings: SettingsGlobal, local_settings: PerCh
         raise AttributeError(f"Requested field {what_to_grab} present in neither global nor local settings.") from error
 
 
-def read_settings(file: str) -> Settings:
-    with open(file, encoding="utf-8") as f:
+def read_settings(path_to_adderfile: Path) -> Settings:
+    with open(path_to_adderfile, encoding="utf-8") as f:
         raw = json.load(f)
         return Settings(**raw)
 
@@ -78,26 +80,25 @@ def get_blank_settings() -> Settings:
     return Settings.model_validate(template)
 
 
-def write_settings(file: str, settings: Settings) -> None:
+def write_settings(path_to_autoadder: Path, settings: Settings) -> None:
     # Serialize settings to JSON
     json_str = settings.model_dump_json(indent=4)
 
-    dir_name = os.path.dirname(os.path.abspath(file))
+    dir_name = path_to_autoadder.parent
     # Create a temporary file in the same directory
     with tempfile.NamedTemporaryFile("w", dir=dir_name, delete=False, encoding="utf-8") as tmp_file:
         tmp_file.write(json_str)
-        temp_name = tmp_file.name
+        temp_name = Path(tmp_file.name)
 
     try:
-        os.replace(temp_name, file)  # Atomically replace the original file with the temp file
+        temp_name.replace(path_to_autoadder)  # Atomically replace the original file with the temp file
     except Exception as e:
-        if os.path.exists(temp_name):  # Clean up temp file if something goes wrong
-            os.remove(temp_name)
+        temp_name.unlink(missing_ok=True)  # Clean up temp file if something goes wrong
         raise e
 
 
-def process(file: str, stop_event: Event) -> Generator[tuple[str, int, int]]:
-    data = read_settings(file)
+def process(path_to_autoadder: Path, stop_event: Event) -> Generator[tuple[str, int, int]]:
+    data = read_settings(path_to_autoadder)
     global_settings = data.global_settings
     process_name = global_settings.name
     target_playlist = youtube.Playlist(global_settings.target_playlist_id)
@@ -143,10 +144,10 @@ def process(file: str, stop_event: Event) -> Generator[tuple[str, int, int]]:
                     channel_seen_list = channel_seen_list[0 : int(os.getenv("keep_video_ids", "50"))]
                     if i > 15 and i % 10 == 0:
                         data.channels[channel_id].seen_video_ids = channel_seen_list
-                        write_settings(file, data)
+                        write_settings(path_to_autoadder, data)
             if full_success:
                 data.channels[channel_id].seen_video_ids = channel_seen_list
-                write_settings(file, data)
+                write_settings(path_to_autoadder, data)
         except youtube.SkippableError as error:
             logging.error("Skippable exception caught - will be skipped over. Channel: %s - Msg: %s", channel_name, str(error))
 
@@ -182,9 +183,9 @@ def process(file: str, stop_event: Event) -> Generator[tuple[str, int, int]]:
                     playlist_seen_list.insert(0, video_id)
                     if i > 15 and i % 10 == 0:
                         data.playlists[playlist_id].seen_video_ids = playlist_seen_list
-                        write_settings(file, data)
+                        write_settings(path_to_autoadder, data)
             data.playlists[playlist_id].seen_video_ids = playlist_seen_list
-            write_settings(file, data)
+            write_settings(path_to_autoadder, data)
         except youtube.SkippableError as error:
             logging.error(
                 "Skippable exception caught - will be skipped over. Playlist: %s - Playlist ID: %s - Msg: %s", playlist_name, playlist_id, str(error)
@@ -192,10 +193,11 @@ def process(file: str, stop_event: Event) -> Generator[tuple[str, int, int]]:
 
 
 def create(filename: str, name: str, target_playlist_id: str, selector: ChannelUploadFilter) -> None:
-    if os.path.isfile(f"auto_adder_config/{filename}"):
+    filepath = AUTO_ADDER_PATH / filename
+    if filepath.is_file():
         raise youtube.SkippableError("Auto adder can't be created, the file already exists.")
     data = get_blank_settings()
     data.global_settings.name = name
     data.global_settings.target_playlist_id = target_playlist_id
     data.global_settings.selector = selector
-    write_settings(f"auto_adder_config/{filename}", data)
+    write_settings(filepath, data)
