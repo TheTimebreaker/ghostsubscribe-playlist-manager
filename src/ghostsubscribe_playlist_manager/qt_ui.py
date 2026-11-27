@@ -563,6 +563,7 @@ class AutoAdderPanel(QWidget):
         self.adder_rows: list[AutoAdderRow] = []
         self.adder_paths: list[Path] = []
         self._hovered_adder_row: AutoAdderRow | None = None
+        self._hovered_swap_button: QPushButton | None = None
 
         controls = QHBoxLayout()
         add_button = QPushButton("Add new", self)
@@ -604,6 +605,19 @@ class AutoAdderPanel(QWidget):
             self._refresh_hovered_adder_row()
         elif event.type() == QEvent.Type.Leave:
             QTimer.singleShot(0, self._refresh_hovered_adder_row)
+        if isinstance(watched, QPushButton) and watched.accessibleName() in (
+            "Move auto-adder up",
+            "Move auto-adder down",
+        ):
+            if event.type() == QEvent.Type.Enter:
+                if self._hovered_swap_button is not watched:
+                    if self._hovered_swap_button is not None:
+                        self._set_swap_button_hovered(self._hovered_swap_button, False)
+                    self._hovered_swap_button = watched
+                    self._set_swap_button_hovered(watched, True)
+            elif event.type() == QEvent.Type.Leave and self._hovered_swap_button is watched:
+                self._set_swap_button_hovered(watched, False)
+                self._hovered_swap_button = None
         if (
             event.type() == QEvent.Type.MouseButtonRelease
             and isinstance(event, QMouseEvent)
@@ -641,6 +655,15 @@ class AutoAdderPanel(QWidget):
     def _set_row_hovered(row: AutoAdderRow, hovered: bool) -> None:
         row.set_hovered(hovered)
 
+    @staticmethod
+    def _set_swap_button_hovered(button: QPushButton, hovered: bool) -> None:
+        if button.property("swapHovered") == hovered:
+            return
+        button.setProperty("swapHovered", hovered)
+        button.style().unpolish(button)
+        button.style().polish(button)
+        button.update()
+
     def _show_log(self, message: str) -> None:
         if not self.log_display.isVisible():
             layout = self.layout()
@@ -652,6 +675,7 @@ class AutoAdderPanel(QWidget):
 
     def _reload(self) -> None:
         self._set_hovered_adder_row(None)
+        self._hovered_swap_button = None
         self.adders_layout.removeWidget(self.empty_state_label)
         self.empty_state_label.hide()
         for row in self.adder_rows:
@@ -679,18 +703,6 @@ class AutoAdderPanel(QWidget):
                 name.setCursor(Qt.CursorShape.PointingHandCursor)
                 row_layout.addWidget(name, 1)
 
-                swap_up_button = QPushButton("^", row)
-                if i == starting_index:
-                    swap_up_button.setDisabled(True)
-                swap_up_button.clicked.connect(lambda _checked=False, index=i: self._swap_indices(index, index - 1))
-                row_layout.addWidget(swap_up_button)
-
-                swap_down_button = QPushButton("v", row)
-                if i == ending_index:
-                    swap_down_button.setDisabled(True)
-                swap_down_button.clicked.connect(lambda _checked=False, index=i: self._swap_indices(index, index + 1))
-                row_layout.addWidget(swap_down_button)
-
                 config_button = QPushButton("⚙", row)
                 config_button.setFixedSize(32, 32)
                 config_button.setToolTip("Configure auto-adder")
@@ -704,6 +716,49 @@ class AutoAdderPanel(QWidget):
                 button.setAccessibleName("Run auto-adder")
                 button.clicked.connect(lambda _checked=False, item=path: self.run_paths([item]))
                 row_layout.addWidget(button)
+
+                swap_buttons_layout = QHBoxLayout()
+                swap_buttons_layout.setContentsMargins(0, 0, 0, 0)
+                swap_buttons_layout.setSpacing(0)
+
+                swap_up_button = QPushButton("↑", row)
+                swap_up_button.setFixedSize(32, 32)
+                swap_up_button.setStyleSheet(
+                    "QPushButton { border: 1px solid palette(mid); border-right: none; "
+                    "border-top-left-radius: 4px; border-bottom-left-radius: 4px; "
+                    "border-top-right-radius: 0; border-bottom-right-radius: 0; "
+                    "background-color: palette(alternate-base); color: palette(button-text); }"
+                    'QPushButton[swapHovered="true"] { background-color: palette(light); }'
+                    "QPushButton:pressed { background-color: palette(mid); }"
+                    "QPushButton:disabled { background-color: palette(alternate-base); color: palette(midlight); }"
+                    "QPushButton:focus { border-color: palette(highlight); }"
+                )
+                swap_up_button.setToolTip("Move up")
+                swap_up_button.setAccessibleName("Move auto-adder up")
+                if i == starting_index:
+                    swap_up_button.setDisabled(True)
+                swap_up_button.clicked.connect(lambda _checked=False, index=i: self._swap_indices(index, index - 1))
+                swap_buttons_layout.addWidget(swap_up_button)
+
+                swap_down_button = QPushButton("↓", row)
+                swap_down_button.setFixedSize(32, 32)
+                swap_down_button.setStyleSheet(
+                    "QPushButton { border: 1px solid palette(mid); border-left: none; "
+                    "border-top-right-radius: 4px; border-bottom-right-radius: 4px; "
+                    "border-top-left-radius: 0; border-bottom-left-radius: 0; "
+                    "background-color: palette(alternate-base); color: palette(button-text); }"
+                    'QPushButton[swapHovered="true"] { background-color: palette(light); }'
+                    "QPushButton:pressed { background-color: palette(mid); }"
+                    "QPushButton:disabled { background-color: palette(alternate-base); color: palette(midlight); }"
+                    "QPushButton:focus { border-color: palette(highlight); }"
+                )
+                swap_down_button.setToolTip("Move down")
+                swap_down_button.setAccessibleName("Move auto-adder down")
+                if i == ending_index:
+                    swap_down_button.setDisabled(True)
+                swap_down_button.clicked.connect(lambda _checked=False, index=i: self._swap_indices(index, index + 1))
+                swap_buttons_layout.addWidget(swap_down_button)
+                row_layout.addLayout(swap_buttons_layout)
 
                 for widget in (row, name, swap_up_button, swap_down_button, config_button, button):
                     widget.setMouseTracking(True)
