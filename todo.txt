@@ -1,3 +1,1 @@
 add progress bar to remove to entry
-add option to reorder auto adders
-make auto adders look a bit cooler
